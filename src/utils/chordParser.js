@@ -280,6 +280,81 @@ export function extractUniqueChords(parsedLines = []) {
   return unique;
 }
 
+/**
+ * Agrupa pares (acorde + trecho de letra) em palavras indivisíveis.
+ * Isso evita que palavras com acorde no meio (ex: "ass[Am]im" ou "b[F]em")
+ * quebrem no meio da palavra quando o usuário aumenta o zoom na tela.
+ */
+export function groupChordPairsIntoWords(pairs = []) {
+  const words = [];
+  let currentWord = [];
+
+  const flushWord = () => {
+    if (currentWord.length > 0) {
+      words.push(currentWord);
+      currentWord = [];
+    }
+  };
+
+  pairs.forEach((pair) => {
+    const chord = pair.chords || '';
+    const lyrics = pair.lyrics || '';
+
+    if (!lyrics) {
+      currentWord.push({
+        id: `${pair.id}-0`,
+        chords: chord,
+        lyrics: '',
+      });
+      return;
+    }
+
+    const tokens = lyrics.match(/\S+|\s+/g) || [lyrics];
+
+    tokens.forEach((token, tIdx) => {
+      const tokenChord = tIdx === 0 ? chord : '';
+      const isSpace = /^\s+$/.test(token);
+
+      if (isSpace) {
+        if (tokenChord) {
+          flushWord();
+          words.push([
+            {
+              id: `${pair.id}-${tIdx}`,
+              chords: tokenChord,
+              lyrics: token,
+            },
+          ]);
+        } else if (currentWord.length > 0) {
+          currentWord.push({
+            id: `${pair.id}-${tIdx}`,
+            chords: '',
+            lyrics: token,
+          });
+          flushWord();
+        } else {
+          words.push([
+            {
+              id: `${pair.id}-${tIdx}`,
+              chords: '',
+              lyrics: token,
+            },
+          ]);
+        }
+      } else {
+        currentWord.push({
+          id: `${pair.id}-${tIdx}`,
+          chords: tokenChord,
+          lyrics: token,
+        });
+      }
+    });
+  });
+
+  flushWord();
+  return words;
+}
+
 function fallbackRegexParse(rawContent, transposeDelta, simplify = false) {
   const lines = rawContent.split(/\r?\n/);
   return lines.map((line, lineIdx) => {
@@ -302,10 +377,12 @@ function fallbackRegexParse(rawContent, transposeDelta, simplify = false) {
     const firstBracket = line.indexOf('[');
 
     if (firstBracket === -1) {
+      const singlePair = [{ id: `pair-${lineIdx}-0`, chords: '', lyrics: line }];
       return {
         id: `line-${lineIdx}`,
         type: 'musical',
-        pairs: [{ id: `pair-${lineIdx}-0`, chords: '', lyrics: line }],
+        pairs: singlePair,
+        words: groupChordPairsIntoWords(singlePair),
       };
     }
 
@@ -333,6 +410,7 @@ function fallbackRegexParse(rawContent, transposeDelta, simplify = false) {
       id: `line-${lineIdx}`,
       type: 'musical',
       pairs,
+      words: groupChordPairsIntoWords(pairs),
     };
   });
 }
