@@ -599,14 +599,28 @@ export default function SongFormModal({
                         </div>
                       );
                     }
+                    const wordGroups = line.words || line.pairs.map((p) => [p]);
                     return (
                       <div key={line.id} className="chord-row">
-                        {line.pairs.map((pair) => (
-                          <span key={pair.id} className="chord-pair">
-                            <span className="chord-symbol">{pair.chords || '\u00A0'}</span>
-                            <span className="chord-lyrics">
-                              {pair.lyrics || (pair.chords ? ' ' : '')}
-                            </span>
+                        {wordGroups.map((wordPairs, wIdx) => (
+                          <span key={`${line.id}-w-${wIdx}`} className="chord-word">
+                            {wordPairs.map((pair) => {
+                              const hasChord = Boolean(pair.chords?.trim());
+                              return (
+                                <span key={pair.id} className="chord-pair">
+                                  <span
+                                    className={`chord-symbol ${
+                                      hasChord ? 'has-chord' : ''
+                                    }`}
+                                  >
+                                    {pair.chords || '\u00A0'}
+                                  </span>
+                                  <span className="chord-lyrics">
+                                    {pair.lyrics || (hasChord ? ' ' : '')}
+                                  </span>
+                                </span>
+                              );
+                            })}
                           </span>
                         ))}
                       </div>

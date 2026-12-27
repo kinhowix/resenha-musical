@@ -19,28 +19,37 @@
 .chord-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   margin-bottom: 0.5rem;
+}
+
+.chord-word {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
 }
 
 .chord-pair {
   display: inline-flex;
   flex-direction: column;
   justify-content: flex-end;
-  margin-right: 0.15em;
 }
 
 .chord-symbol {
   color: #f59e0b; /* amber-500 */
   font-weight: 700;
   min-height: 1.4em;
-  padding-right: 0.4em;
   user-select: none;
   white-space: pre;
 }
 
+.chord-symbol.has-chord {
+  padding-right: 0.4em;
+}
+
 .chord-lyrics {
   color: #f4f4f5; /* zinc-100 */
-  white-space: pre-wrap;
+  white-space: pre;
   min-height: 1.4em;
 }
 

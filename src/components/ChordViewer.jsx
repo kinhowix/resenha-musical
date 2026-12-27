@@ -356,7 +356,7 @@ export default function ChordViewer({
       )}
 
       {/* Folha de Cifra */}
-      <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-2xl p-4 sm:p-8 shadow-inner overflow-x-auto">
+      <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-2xl p-4 pr-14 sm:p-8 sm:pr-20 shadow-inner overflow-x-auto">
         <div
           className="chord-sheet-container select-text"
           style={{ fontSize: `${fontSize}px` }}
@@ -391,32 +391,40 @@ export default function ChordViewer({
               );
             }
 
+            const wordGroups = line.words || line.pairs.map((p) => [p]);
+
             return (
               <div key={line.id} className="chord-row">
-                {line.pairs.map((pair) => (
-                  <span key={pair.id} className="chord-pair">
-                    <span
-                      onClick={() =>
-                        pair.chords &&
-                        pair.chords.trim() &&
-                        setSelectedPopupChord(pair.chords.trim())
-                      }
-                      title={
-                        pair.chords?.trim()
-                          ? `Clique para ver o desenho do acorde ${pair.chords.trim()}`
-                          : undefined
-                      }
-                      className={`chord-symbol ${
-                        pair.chords?.trim()
-                          ? 'cursor-pointer hover:underline hover:text-amber-300'
-                          : ''
-                      }`}
-                    >
-                      {pair.chords || '\u00A0'}
-                    </span>
-                    <span className="chord-lyrics">
-                      {pair.lyrics || (pair.chords ? ' ' : '')}
-                    </span>
+                {wordGroups.map((wordPairs, wIdx) => (
+                  <span key={`${line.id}-w-${wIdx}`} className="chord-word">
+                    {wordPairs.map((pair) => {
+                      const hasChord = Boolean(pair.chords?.trim());
+                      return (
+                        <span key={pair.id} className="chord-pair">
+                          <span
+                            onClick={() =>
+                              hasChord &&
+                              setSelectedPopupChord(pair.chords.trim())
+                            }
+                            title={
+                              hasChord
+                                ? `Clique para ver o desenho do acorde ${pair.chords.trim()}`
+                                : undefined
+                            }
+                            className={`chord-symbol ${
+                              hasChord
+                                ? 'has-chord cursor-pointer hover:underline hover:text-amber-300'
+                                : ''
+                            }`}
+                          >
+                            {pair.chords || '\u00A0'}
+                          </span>
+                          <span className="chord-lyrics">
+                            {pair.lyrics || (hasChord ? ' ' : '')}
+                          </span>
+                        </span>
+                      );
+                    })}
                   </span>
                 ))}
               </div>

@@ -699,7 +699,7 @@ export default function GuestRoomView({
 
             {/* Cifra Completa ou Apenas Letra Limpa (para quem só vai cantar!) */}
             <div
-              className="chord-sheet-container select-text overflow-x-auto"
+              className="chord-sheet-container select-text overflow-x-auto pr-12 sm:pr-16"
               style={{ fontSize: `${fontSize}px` }}
             >
               {parsedLines.map((line) => {
@@ -732,25 +732,35 @@ export default function GuestRoomView({
                   );
                 }
 
+                const wordGroups = line.words || line.pairs.map((p) => [p]);
+
                 return (
                   <div key={line.id} className="chord-row">
-                    {line.pairs.map((pair) => (
-                      <span key={pair.id} className="chord-pair">
-                        <span
-                          onClick={() =>
-                            pair.chords?.trim() &&
-                            setSelectedPopupChord(pair.chords.trim())
-                          }
-                          className={`chord-symbol ${pair.chords?.trim()
-                            ? 'cursor-pointer hover:underline hover:text-amber-300'
-                            : ''
-                            }`}
-                        >
-                          {pair.chords || '\u00A0'}
-                        </span>
-                        <span className="chord-lyrics">
-                          {pair.lyrics || (pair.chords ? ' ' : '')}
-                        </span>
+                    {wordGroups.map((wordPairs, wIdx) => (
+                      <span key={`${line.id}-w-${wIdx}`} className="chord-word">
+                        {wordPairs.map((pair) => {
+                          const hasChord = Boolean(pair.chords?.trim());
+                          return (
+                            <span key={pair.id} className="chord-pair">
+                              <span
+                                onClick={() =>
+                                  hasChord &&
+                                  setSelectedPopupChord(pair.chords.trim())
+                                }
+                                className={`chord-symbol ${
+                                  hasChord
+                                    ? 'has-chord cursor-pointer hover:underline hover:text-amber-300'
+                                    : ''
+                                }`}
+                              >
+                                {pair.chords || '\u00A0'}
+                              </span>
+                              <span className="chord-lyrics">
+                                {pair.lyrics || (hasChord ? ' ' : '')}
+                              </span>
+                            </span>
+                          );
+                        })}
                       </span>
                     ))}
                   </div>
