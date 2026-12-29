@@ -48,7 +48,7 @@ export default function ChordViewer({
 
   // Novo: Modo Cifra Simplificada (Iniciante) & Exibição de Diagramas de Acordes
   const [isSimplified, setIsSimplified] = useState(false);
-  const [showDiagrams, setShowDiagrams] = useState(true);
+  const [showDiagrams, setShowDiagrams] = useState(false);
   const [lyricsOnly, setLyricsOnly] = useState(false);
   const [selectedPopupChord, setSelectedPopupChord] = useState(null);
 
@@ -151,7 +151,7 @@ export default function ChordViewer({
   return (
     <div className="relative pb-36">
       {/* Barra de Controle Superior */}
-      <div className="sticky top-[5.25rem] sm:top-16 z-30 mb-4 sm:mb-6 bg-zinc-900/95 backdrop-blur-md border border-zinc-800 rounded-2xl p-2.5 sm:p-4 shadow-xl">
+      <div className="relative z-10 mb-4 sm:mb-6 bg-zinc-900/95 backdrop-blur-md border border-zinc-800 rounded-2xl p-2.5 sm:p-4 shadow-xl">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           {/* Info da Música + Tom Atual */}
           <div className="flex items-center justify-between gap-2 min-w-0">

@@ -1,16 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Guitar,
-  BookOpen,
-  Disc3,
-  History,
-  Cloud,
-  HardDrive,
-  Plus,
-  Lock,
-  Unlock,
-  Share2,
+  Guitar, BookOpen, History, Share2, LogOut, Trophy, MessageSquarePlus,
 } from 'lucide-react';
+import RodaTabs from './components/RodaTabs';
 import {
   DEFAULT_MASTER_PASSWORD,
   subscribeToSongs,
@@ -47,6 +39,7 @@ import HistoryView from './components/HistoryView';
 import SongFormModal from './components/SongFormModal';
 import GuestRoomView from './components/GuestRoomView';
 import MasterMenuModal from './components/MasterMenuModal';
+import MasterLoginForm from './components/MasterLoginForm';
 
 const MASTER_AUTH_STORAGE_KEY = 'resenha_is_master_authenticated_v1';
 const MASTER_USER_STORAGE_KEY = 'resenha_master_user_v1';
@@ -89,7 +82,8 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('tab') || 'viewer';
+    const tab = params.get('tab');
+    return ['repertoire', 'jukebox', 'suggestions', 'history'].includes(tab) ? tab : 'viewer';
   });
 
   const [syncRoom, setSyncRoom] = useState(true);
@@ -99,6 +93,13 @@ export default function App() {
   // Modal de CRUD (Criar / Editar Música)
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSong, setEditingSong] = useState(null);
+  const [newSongQuery, setNewSongQuery] = useState('');
+
+  const openNewSong = (query = '') => {
+    setNewSongQuery(query);
+    setEditingSong(null);
+    setIsModalOpen(true);
+  };
   const [toast, setToast] = useState(null);
   const [connStatus, setConnStatus] = useState({
     mode: 'connecting',
@@ -145,20 +146,20 @@ export default function App() {
     };
   }, [currentRoomId, urlRoomId]);
 
-  const hasActiveRoom = Boolean(currentRoomId && session);
+  const hasActiveRoom = Boolean(currentRoomId && session?.id === currentRoomId);
 
   const effectiveSongId =
-    syncRoom && hasActiveRoom
-      ? session?.currentSongId || localSongId || songs[0]?.id
-      : localSongId || session?.currentSongId || songs[0]?.id;
+    hasActiveRoom && (!isMaster || syncRoom)
+      ? session.currentSongId
+      : localSongId || (hasActiveRoom ? session?.currentSongId : null) || songs[0]?.id;
 
   const effectiveTranspose =
-    syncRoom && hasActiveRoom
+    hasActiveRoom && (!isMaster || syncRoom)
       ? session?.transpose || 0
       : localTranspose;
 
   const currentSong = useMemo(() => {
-    return songs.find((s) => s.id === effectiveSongId) || songs[0] || null;
+    return songs.find((s) => s.id === effectiveSongId) || null;
   }, [songs, effectiveSongId]);
 
   const nextQueueItem = session?.queue?.[0] || null;
@@ -223,11 +224,24 @@ export default function App() {
     showToast(`Modo Mestre desbloqueado! Bem-vindo, ${userObj.name}!`);
   };
 
+  const leaveRoom = () => {
+    setUrlRoomId(null);
+    setSession(null);
+    setLocalSongId(null);
+    setLocalTranspose(0);
+    setSyncRoom(true);
+    setActiveTab('viewer');
+    setIsMasterModalOpen(false);
+    window.history.replaceState({}, '', window.location.pathname);
+  };
+
   const handleLockMaster = () => {
     setIsMaster(false);
+    setCurrentMasterUser(null);
     localStorage.removeItem(MASTER_AUTH_STORAGE_KEY);
     localStorage.removeItem(MASTER_USER_STORAGE_KEY);
-    showToast('Modo Convidado ativado.');
+    leaveRoom();
+    showToast('Você saiu do modo mestre.');
   };
 
   const handleChangeMasterPassword = async (newPass) => {
@@ -323,6 +337,7 @@ export default function App() {
       }
     }
     const slug = slugifyRoomId(extracted);
+    if (slug !== urlRoomId) setSession(null);
     setUrlRoomId(slug);
     const newUrl = `${window.location.pathname}?sala=${encodeURIComponent(slug)}`;
     window.history.replaceState({}, '', newUrl);
@@ -332,10 +347,11 @@ export default function App() {
   const handleSelectSong = async (songId) => {
     setLocalSongId(songId);
     setLocalTranspose(0);
+    setActiveTab('viewer');
+    window.scrollTo(0, 0);
     if (syncRoom && currentRoomId) {
       await updateLiveSession({ currentSongId: songId, transpose: 0 }, currentRoomId);
     }
-    setActiveTab('viewer');
   };
 
   // Alterar tom (+1 / -1 semitom)
@@ -348,6 +364,11 @@ export default function App() {
 
   // Votar / Escolher música para a Fila com Ranking de Pontos
   const handleVoteOrAddSong = async (songId, voterName = 'Amigo da Roda') => {
+    if (!hasActiveRoom) {
+      showToast('Abra uma sala para começar a votação.');
+      if (isMaster) setIsMasterModalOpen(true);
+      return;
+    }
     await voteOrAddSongToQueue(songId, voterName, session, currentRoomId);
     const songTitle = songs.find((s) => s.id === songId)?.title || 'Música';
     showToast(`+1 ponto para "${songTitle}" no ranking da fila!`);
@@ -386,6 +407,7 @@ export default function App() {
 
   // Mestre abre o modal de Nova Cifra já preenchido com a sugestão do amigo
   const handleImportSuggestion = (sug) => {
+    setNewSongQuery([sug.title, sug.artist].filter(Boolean).join(' '));
     setEditingSong({
       title: sug.title || '',
       artist: sug.artist || '',
@@ -516,9 +538,7 @@ export default function App() {
     if (fromSuggestionId) {
       await removeSongSuggestion(fromSuggestionId, session, currentRoomId);
     }
-    if (!isEditing) {
-      await updateLiveSession({ currentSongId: saved.id, transpose: 0 }, currentRoomId);
-    }
+    if (!isEditing) await handleSelectSong(saved.id);
   };
 
   // Excluir música
@@ -533,211 +553,57 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
-      {/* Header Principal */}
-      <header className="sticky top-0 z-40 bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800/80">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-0 sm:h-16 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          {/* Linha 1 Mobile / Esquerda Desktop: Logo, Nome da Sala e Botão Mestre */}
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div
-              onClick={() => setActiveTab('viewer')}
-              className="flex items-center gap-2.5 cursor-pointer min-w-0"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
-                <Guitar className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
+      <header className="roda-header">
+        <div className="roda-bar">
+          <div className="flex items-center min-w-0 gap-3">
+            <span className="roda-logo"><Guitar size={23} /></span>
+            <div className="min-w-0">
+              <h1 className="font-extrabold text-base sm:text-lg tracking-tight truncate">
+                {hasActiveRoom ? session.roomName : 'Resenha Musical'}
+              </h1>
+              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                <span className={connStatus.mode === 'cloud' ? 'roda-dot online' : 'roda-dot'} />
+                {connStatus.mode === 'cloud' ? 'Online' : connStatus.mode === 'connecting' ? 'Conectando' : 'Local'}
+                {isMaster ? ' · Mestre' : hasActiveRoom ? ' · Convidado' : ''}
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-sm sm:text-lg tracking-tight text-white truncate">
-                    {hasActiveRoom
-                      ? session?.roomName || 'Resenha Musical'
-                      : isMaster
-                      ? 'Resenha Musical (Sem Sala Ativa)'
-                      : 'Resenha Musical'}
-                  </span>
-                  <span
-                    title={
-                      connStatus.mode === 'cloud'
-                        ? 'Conectado e sincronizando no Firebase Firestore!'
-                        : 'Modo Local'
-                    }
-                    className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
-                      connStatus.mode === 'cloud'
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                        : 'bg-amber-500/10 border-amber-500/30 text-amber-400'
-                    }`}
-                  >
-                    {connStatus.mode === 'cloud' ? (
-                      <>
-                        <Cloud className="w-3 h-3" /> Ao Vivo
-                      </>
-                    ) : (
-                      <>
-                        <HardDrive className="w-3 h-3" /> Local
-                      </>
-                    )}
-                  </span>
-                </div>
-                <p className="text-[11px] text-zinc-400 truncate">
-                  {isMaster
-                    ? hasActiveRoom
-                      ? 'Painel Mestre Ativo'
-                      : 'Painel Mestre • Clique em "Sala" para criar uma roda'
-                    : hasActiveRoom
-                    ? 'Resenha Musical • Sincronizado em Tempo Real'
-                    : 'Aguardando o Anfitrião abrir a sala'}
-                </p>
-              </div>
-            </div>
-
-            {/* Botão Mestre visível na Linha 1 no Celular para não espremer as abas */}
-            <div className="flex sm:hidden items-center gap-1.5 shrink-0">
-              {isMaster && (
-                <button
-                  onClick={() => {
-                    setEditingSong(null);
-                    setIsModalOpen(true);
-                  }}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500 text-zinc-950 text-xs font-extrabold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" /> Cifra
-                </button>
-              )}
-
-              <button
-                onClick={() => setIsMasterModalOpen(true)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                  isMaster
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                }`}
-              >
-                {isMaster ? (
-                  <>
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>Sala</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>Mestre</span>
-                  </>
-                )}
-              </button>
             </div>
           </div>
-
-          {/* Linha 2 Mobile / Centro Desktop: Navegação por Abas do Mestre */}
-          {isMaster && (
-            <nav className="flex items-center justify-between sm:justify-center gap-1 bg-zinc-900 border border-zinc-800 rounded-xl p-1 w-full sm:w-auto">
-              <button
-                onClick={() => setActiveTab('viewer')}
-                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  activeTab === 'viewer'
-                    ? 'bg-amber-500 text-zinc-950 shadow'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Guitar className="w-3.5 h-3.5 shrink-0" />
-                <span>Cifra</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('repertoire')}
-                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  activeTab === 'repertoire'
-                    ? 'bg-amber-500 text-zinc-950 shadow'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                <span>Músicas ({songs.length})</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('jukebox')}
-                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  activeTab === 'jukebox'
-                    ? 'bg-amber-500 text-zinc-950 shadow'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Disc3 className="w-3.5 h-3.5 shrink-0" />
-                <span>Ranking</span>
-                {(session?.queue?.length || 0) + combinedSuggestions.length > 0 && (
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      activeTab === 'jukebox'
-                        ? 'bg-zinc-950 text-amber-400'
-                        : 'bg-amber-500 text-zinc-950'
-                    }`}
-                  >
-                    {(session?.queue?.length || 0) + combinedSuggestions.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                onClick={() => setActiveTab('history')}
-                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  activeTab === 'history'
-                    ? 'bg-amber-500 text-zinc-950 shadow'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <History className="w-3.5 h-3.5 shrink-0" />
-                <span>Tocadas</span>
-              </button>
-            </nav>
-          )}
-
-          {/* Direita Desktop: Botão Sala/Mestre + Nova Cifra */}
-          <div className="hidden sm:flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {isMaster && (
-              <button
-                onClick={() => {
-                  setEditingSong(null);
-                  setIsModalOpen(true);
-                }}
-                className="hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-extrabold transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" /> Nova Cifra
+              <button className="roda-action primary" onClick={() => setIsMasterModalOpen(true)}>
+                <Share2 size={16} /> {hasActiveRoom ? 'Sala' : 'Criar sala'}
               </button>
             )}
-
-            <button
-              onClick={() => setIsMasterModalOpen(true)}
-              title={
-                isMaster
-                  ? 'Configurar Sala e Compartilhar Atalho'
-                  : 'Acesso Mestre (Anfitrião)'
-              }
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                isMaster
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
-              }`}
-            >
-              {isMaster ? (
-                <>
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>Sala & Convite</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Mestre</span>
-                </>
-              )}
-            </button>
+            {(isMaster || hasActiveRoom) && (
+              <button className="roda-action" onClick={isMaster ? handleLockMaster : leaveRoom}>
+                <LogOut size={16} /> Sair
+              </button>
+            )}
           </div>
         </div>
       </header>
-
-      {/* Conteúdo Principal */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 pt-5">
+      <main className="flex-1 max-w-6xl min-w-0 w-full mx-auto px-3 sm:px-6 pb-8">
+        {isMaster && (
+          <RodaTabs
+            label="Navegação do mestre"
+            active={activeTab}
+            onChange={(tab) => {
+              setActiveTab(tab);
+              window.scrollTo(0, 0);
+            }}
+            items={[
+              { id: 'viewer', label: 'Cifra', icon: Guitar },
+              { id: 'repertoire', label: 'Músicas', icon: BookOpen },
+              { id: 'jukebox', label: 'Ranking', icon: Trophy, count: session?.queue?.length },
+              { id: 'suggestions', label: 'Pedidos', icon: MessageSquarePlus, count: combinedSuggestions.length },
+              { id: 'history', label: 'Histórico', icon: History },
+            ]}
+          />
+        )}
         {!isMaster ? (
           /* VISÃO INTUITIVA PARA OS AMIGOS / CONVIDADOS DA SALA */
           <GuestRoomView
+            key={currentRoomId || 'login'}
             hasActiveRoom={hasActiveRoom}
             roomName={session?.roomName}
             countdownTargetAt={session?.countdownTargetAt || null}
@@ -752,7 +618,16 @@ export default function App() {
             onVoteSong={handleVoteOrAddSong}
             onSuggestSong={handleSuggestSong}
             onJoinRoom={handleJoinRoomByCode}
-            onOpenMasterLogin={() => setIsMasterModalOpen(true)}
+            masterLogin={(
+              <MasterLoginForm
+                masterPassword={appSettings.masterPassword || DEFAULT_MASTER_PASSWORD}
+                masterUsers={appSettings.masterUsers || []}
+                onUnlockMaster={(user) => {
+                  handleUnlockMaster(user);
+                  setIsMasterModalOpen(true);
+                }}
+              />
+            )}
           />
         ) : (
           /* VISÃO COMPLETA DO MESTRE */
@@ -786,10 +661,7 @@ export default function App() {
                 currentSongId={currentSong?.id}
                 onSelectSong={handleSelectSong}
                 onAddToQueue={handleVoteOrAddSong}
-                onNewSong={() => {
-                  setEditingSong(null);
-                  setIsModalOpen(true);
-                }}
+                onNewSong={openNewSong}
                 onEditSong={(song) => {
                   setEditingSong(song);
                   setIsModalOpen(true);
@@ -798,8 +670,10 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'jukebox' && (
+            {(activeTab === 'jukebox' || activeTab === 'suggestions') && (
               <JukeboxView
+                showRequests={activeTab === 'suggestions'}
+                onOpenRoom={() => setIsMasterModalOpen(true)}
                 roomId={currentRoomId}
                 roomName={session?.roomName || 'Nenhuma Sala Ativa'}
                 songs={songs}
@@ -837,11 +711,17 @@ export default function App() {
 
       {/* Modal de Cadastro / Edição de Música (Mestre) */}
       <SongFormModal
+        key={isModalOpen ? editingSong?.id || 'new' : 'closed'}
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSave={handleSaveSong}
         initialData={editingSong}
+        initialQuery={newSongQuery}
         existingSongs={songs}
+        onOpenSong={(song) => {
+          setIsModalOpen(false);
+          handleSelectSong(song.id);
+        }}
         onSwitchToEditSong={(songToEdit) => {
           setEditingSong(songToEdit);
         }}
@@ -873,7 +753,7 @@ export default function App() {
 
       {/* Toast de Feedback */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-amber-500 text-zinc-950 font-extrabold text-xs sm:text-sm px-4 py-3 rounded-xl shadow-2xl animate-bounce">
+        <div role="status" className="roda-toast">
           {toast}
         </div>
       )}
