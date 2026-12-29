@@ -23,6 +23,7 @@ const firebaseConfig = {
 };
 
 export const isFirebaseConfigured = Boolean(
+  import.meta.env.MODE !== 'localdemo' &&
   firebaseConfig.apiKey && firebaseConfig.projectId
 );
 

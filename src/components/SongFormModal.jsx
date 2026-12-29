@@ -1,18 +1,12 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Save,
   X,
-  HelpCircle,
   Eye,
   Code2,
   Wand2,
   ClipboardPaste,
   CheckCircle2,
-  Search,
-  Globe,
-  Loader2,
-  Download,
-  Sparkles,
   AlertCircle,
 } from 'lucide-react';
 import {
@@ -20,69 +14,38 @@ import {
   convertTraditionalCifraToChordPro,
   isChordLine,
 } from '../utils/chordParser';
-import {
-  RODA_POPULAR_SUGGESTIONS,
-  searchSongsOnline,
-  fetchCifraOnline,
-} from '../services/cifraImporter';
+import { fetchCifraOnline } from '../services/cifraImporter';
+import { findExistingSong, matchesSong, normalizeSongText, getSongFields } from '../utils/songSearch';
+import SongLookup from './SongLookup';
 
 const KEYS = [
   'C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B',
   'Cm', 'C#m', 'Dm', 'D#m', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm',
 ];
 
-function normalizeForMatch(str = '') {
-  return str
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 export default function SongFormModal({
   isOpen,
   onClose,
   onSave,
   initialData,
+  initialQuery = '',
   existingSongs = [],
+  onOpenSong,
   onSwitchToEditSong,
 }) {
-  const [title, setTitle] = useState('');
-  const [artist, setArtist] = useState('');
-  const [originalKey, setOriginalKey] = useState('G');
-  const [rhythm, setRhythm] = useState('');
-  const [content, setContent] = useState('');
+  const [title, setTitle] = useState(initialData?.title || '');
+  const [artist, setArtist] = useState(initialData?.artist || '');
+  const [originalKey, setOriginalKey] = useState(initialData?.originalKey || 'G');
+  const [rhythm, setRhythm] = useState(initialData?.rhythm || '');
+  const [content, setContent] = useState(initialData?.content || '');
   const [showPreview, setShowPreview] = useState(false);
   const [convertFeedback, setConvertFeedback] = useState(null);
 
-  // Estados da Busca Automática na Internet (Cifra Club)
-  const [onlineQuery, setOnlineQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [isSearching, setIsSearching] = useState(false);
+  const [onlineQuery, setOnlineQuery] = useState(initialData?.id ? '' : initialQuery);
+  const [showLookup, setShowLookup] = useState(!initialData?.id);
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState(null);
-
-  useEffect(() => {
-    setConvertFeedback(null);
-    setImportError(null);
-    setOnlineQuery('');
-    setSearchResults([]);
-    if (initialData) {
-      setTitle(initialData.title || '');
-      setArtist(initialData.artist || '');
-      setOriginalKey(initialData.originalKey || 'G');
-      setRhythm(initialData.rhythm || '');
-      setContent(initialData.content || '');
-    } else {
-      setTitle('');
-      setArtist('');
-      setOriginalKey('G');
-      setRhythm('');
-      setContent('');
-    }
-  }, [initialData, isOpen]);
+  const [saveError, setSaveError] = useState(null);
 
   // Verifica se o texto atual tem linhas de acordes tradicionais (tipo Cifra Club)
   const hasTraditionalFormat = useMemo(() => {
@@ -99,7 +62,7 @@ export default function SongFormModal({
 
   const duplicateMatches = useMemo(() => {
     if (isEditingExisting) return [];
-    const candidateQuery = (title.trim() || onlineQuery.trim());
+    const candidateQuery = title.trim();
     if (
       !candidateQuery ||
       candidateQuery.includes('cifraclub.com.br') ||
@@ -108,30 +71,18 @@ export default function SongFormModal({
       return [];
     }
 
-    const normQuery = normalizeForMatch(candidateQuery);
-    if (normQuery.length < 3) return [];
+    if (normalizeSongText(candidateQuery).length < 3) return [];
 
-    return existingSongs.filter((song) => {
-      const normSongTitle = normalizeForMatch(song.title);
-      const normSongFull = normalizeForMatch(`${song.title} ${song.artist}`);
-      return (
-        normSongTitle === normQuery ||
-        normSongTitle.includes(normQuery) ||
-        normQuery.includes(normSongTitle) ||
-        normSongFull.includes(normQuery)
+    if (title.trim() && artist.trim()) {
+      const exact = findExistingSong(existingSongs, title, artist);
+      if (exact) return existingSongs.filter((song) =>
+        normalizeSongText(song.title) === normalizeSongText(title) &&
+        normalizeSongText(song.artist) === normalizeSongText(artist)
       );
-    });
-  }, [title, onlineQuery, existingSongs, isEditingExisting]);
+    }
 
-  const findExistingByTitle = (targetTitle) => {
-    const normTarget = normalizeForMatch(targetTitle);
-    if (!normTarget) return null;
-    return (
-      existingSongs.find(
-        (s) => normalizeForMatch(s.title) === normTarget
-      ) || null
-    );
-  };
+    return existingSongs.filter((song) => matchesSong(song, candidateQuery));
+  }, [title, artist, existingSongs, isEditingExisting]);
 
   if (!isOpen) return null;
 
@@ -156,74 +107,44 @@ export default function SongFormModal({
     setTimeout(() => setConvertFeedback(null), 5000);
   };
 
-  // Busca na internet ou importa direto caso o usuário tenha colado um link do Cifra Club
-  const handleOnlineSearchOrUrl = async (e) => {
-    e?.preventDefault();
-    const q = onlineQuery.trim();
-    if (!q) return;
-
+  function replaceDraft(selection, data) {
+    const fields = getSongFields(selection, data);
+    setTitle(fields.title);
+    setArtist(fields.artist);
+    setRhythm(fields.rhythm);
+    setOriginalKey('G');
+    setContent('');
+    setConvertFeedback(null);
+    setSaveError(null);
     setImportError(null);
+    setShowPreview(false);
+    setShowLookup(false);
+  }
 
-    // Se o usuário colou direto um link do Cifra Club
-    if (q.includes('cifraclub.com.br')) {
-      await handleImportFromCifraClub({ url: q });
-      return;
-    }
+  function canReplaceDraft() {
+    return !content.trim() || window.confirm('Substituir a cifra que você ainda não salvou?');
+  }
 
-    setIsSearching(true);
-    try {
-      const results = await searchSongsOnline(q);
-      setSearchResults(results);
-      if (results.length === 0) {
-        setImportError(
-          'Nenhuma música encontrada com esse nome. Tente digitar "Nome da Música + Cantor" ou cole o link do Cifra Club.'
-        );
-      }
-    } catch {
-      setImportError('Erro ao pesquisar músicas. Tente novamente.');
-    } finally {
-      setIsSearching(false);
-    }
-  };
-
-  // Puxa a cifra completa do Cifra Club em 1 clique!
-  const handleImportFromCifraClub = async ({
-    url,
-    title: targetTitle = '',
-    artist: targetArtist = '',
-    rhythm: targetRhythm = '',
-  }) => {
+  async function handleImportFromCifraClub(selection) {
+    if (!canReplaceDraft()) return;
     setIsImporting(true);
     setImportError(null);
     try {
-      const data = await fetchCifraOnline({
-        url,
-        title: targetTitle,
-        artist: targetArtist,
-      });
-
-      const finalTitle = data.title || targetTitle;
-      const finalArtist = data.artist || targetArtist;
-
-      if (finalTitle) setTitle(finalTitle);
-      if (finalArtist) setArtist(finalArtist);
-      if (targetRhythm && !rhythm) setRhythm(targetRhythm);
-
-      handleSmartConvert(
-        data.rawCifra,
-        `🎸 "${finalTitle}" (${finalArtist}) importada automaticamente da internet! Clique em "Salvar Música" abaixo.`
-      );
-      setSearchResults([]);
-      setOnlineQuery('');
-    } catch (err) {
-      setImportError(
-        err.message ||
-          'Não foi possível puxar a cifra automaticamente. Tente colar o link direto da música no Cifra Club!'
-      );
+      const data = await fetchCifraOnline(selection);
+      if (!data.rawCifra?.trim()) throw new Error('Cifra vazia');
+      replaceDraft(selection, data);
+      handleSmartConvert(data.rawCifra, 'Cifra carregada. Confira o tom antes de salvar.');
+    } catch {
+      if (selection.title) {
+        replaceDraft(selection);
+        setImportError('Música encontrada, mas a cifra não carregou. Mantivemos os dados abaixo. Volte à busca para tentar de novo ou cole uma cifra que você tenha.');
+      } else {
+        setImportError('Não foi possível carregar a cifra desse link. Confira o endereço ou procure pelo título.');
+      }
     } finally {
       setIsImporting(false);
     }
-  };
+  }
 
   // Colar direto da área de transferência e já converter!
   const handlePasteFromClipboard = async () => {
@@ -240,11 +161,28 @@ export default function SongFormModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!title.trim() || !content.trim()) return;
+    setSaveError(null);
+    if (!title.trim() || !content.trim()) {
+      setSaveError('Preencha o título e a cifra para salvar.');
+      return;
+    }
 
     const finalContent = hasTraditionalFormat
       ? convertTraditionalCifraToChordPro(content).chordPro
       : content;
+
+    const duplicate = existingSongs.find((song) =>
+      song.id !== initialData?.id &&
+      normalizeSongText(song.title) === normalizeSongText(title) &&
+      normalizeSongText(song.artist) === normalizeSongText(artist) &&
+      song.originalKey === originalKey &&
+      (song.content || '').trim() === finalContent.trim()
+    );
+
+    if (!isEditingExisting && duplicate) {
+      setSaveError('Esta versão já está cadastrada no repertório. Abra a cifra existente para editar.');
+      return;
+    }
 
     onSave({
       ...(initialData || {}),
@@ -258,164 +196,55 @@ export default function SongFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto">
-      <div className="bg-zinc-900 border-t sm:border border-zinc-800 rounded-t-3xl sm:rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden max-h-[94vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-zinc-800 bg-zinc-950/60 shrink-0">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-white">
-              {initialData ? 'Editar Música' : 'Cadastrar Nova Cifra'}
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Busque a música automaticamente na internet ou cole de qualquer site de cifras!
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <div role="dialog" aria-modal="true" aria-label="Cadastro de música" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto">
+      <div className="bg-zinc-900 border-t sm:border border-zinc-800 rounded-t-3xl sm:rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden max-h-[94dvh] min-h-[62dvh] flex flex-col">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800 shrink-0">
+          <h2 className="text-lg font-bold">{isEditingExisting ? 'Editar música' : 'Adicionar música'}</h2>
+          <button className="roda-action" aria-label="Fechar" onClick={onClose}><X size={18} /></button>
         </div>
-
-        {/* Form Scrollable Body */}
-        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
-          {/* BUSCADOR AUTOMÁTICO DE CIFRAS NA INTERNET */}
-          {!initialData && (
-            <div className="bg-gradient-to-br from-amber-500/15 via-zinc-950 to-zinc-950 border border-amber-500/40 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                  <Globe className="w-4 h-4" /> Busca Automática de Cifras na Internet
-                </span>
-                <span className="text-[11px] text-zinc-400 hidden sm:inline">
-                  Puxa letra, acordes e tom sozinho!
-                </span>
-              </div>
-
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={onlineQuery}
-                    onChange={(e) => setOnlineQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleOnlineSearchOrUrl(e);
-                      }
-                    }}
-                    placeholder="Digite a música/cantor (ex: Evidências) ou cole link do Cifra Club..."
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={isSearching || isImporting}
-                  onClick={handleOnlineSearchOrUrl}
-                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-xs sm:text-sm shadow transition cursor-pointer shrink-0 disabled:opacity-50"
-                >
-                  {isSearching || isImporting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Buscando...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Search className="w-4 h-4" />
-                      <span>Buscar Cifra</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* Resultados da Busca Online */}
-              {searchResults.length > 0 && (
-                <div className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-2.5 space-y-1.5 max-h-52 overflow-y-auto">
-                  <span className="text-[11px] font-bold text-zinc-400 px-1 block">
-                    Clique na música abaixo para importar a cifra completa:
-                  </span>
-                  {searchResults.map((item, idx) => {
-                    const alreadySaved = findExistingByTitle(item.title);
-                    return (
-                      <div
-                        key={`${item.artist}-${item.title}-${idx}`}
-                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800/80 transition"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className="text-xs sm:text-sm font-bold text-white truncate">
-                              {item.title}
-                            </p>
-                            {alreadySaved && (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-extrabold shrink-0">
-                                ✓ Já no Repertório
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-zinc-400 truncate">
-                            {item.artist} {item.rhythm ? `• ${item.rhythm}` : ''}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isImporting}
-                          onClick={() => handleImportFromCifraClub(item)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-xs cursor-pointer shrink-0 disabled:opacity-50"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Importar</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Atalhos de Clássicos da Roda em 1 Clique */}
-              <div className="pt-1">
-                <span className="text-[11px] text-zinc-400 flex items-center gap-1 mb-1.5">
-                  <Sparkles className="w-3 h-3 text-amber-400" /> Clássicos prontos para importar em 1 clique:
-                </span>
-                <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
-                  {RODA_POPULAR_SUGGESTIONS.slice(0, 12).map((sug) => {
-                    const alreadySaved = findExistingByTitle(sug.title);
-                    return (
-                      <button
-                        key={`${sug.artist}-${sug.title}`}
-                        type="button"
-                        disabled={isImporting}
-                        onClick={() => handleImportFromCifraClub(sug)}
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer disabled:opacity-50 ${
-                          alreadySaved
-                            ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/20'
-                            : 'bg-zinc-900 hover:bg-amber-500/20 border-zinc-800 hover:border-amber-500/50 text-zinc-300 hover:text-amber-300'
-                        }`}
-                      >
-                        {alreadySaved ? '✓ ' : '+ '}
-                        {sug.title} ({sug.artist})
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {importError && (
-                <div className="flex items-center gap-2 text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-                  <span>{importError}</span>
-                </div>
-              )}
-            </div>
+        {!isEditingExisting && (
+          <div className="roda-switch mx-4 mt-4">
+            {['Buscar música', 'Dados e cifra'].map((label, index) => (
+              <button
+                key={label}
+                aria-pressed={showLookup === (index === 0)}
+                disabled={isImporting}
+                onClick={() => {
+                  setShowLookup(index === 0);
+                  setImportError(null);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div key={showLookup ? 'search' : 'edit'} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+          {importError && <p role="alert" className="roda-notice">{importError}</p>}
+          {showLookup && (
+            <SongLookup
+              songs={existingSongs}
+              query={onlineQuery}
+              onQuery={(query) => {
+                setImportError(null);
+                setOnlineQuery(query);
+              }}
+              onOpen={(song) => {
+                if (canReplaceDraft()) onOpenSong(song);
+              }}
+              onSelect={(song) => {
+                if (canReplaceDraft()) replaceDraft(song);
+              }}
+              onImport={handleImportFromCifraClub}
+              importing={isImporting}
+            />
           )}
-
-          {/* AVISO AUTOMÁTICO DE MÚSICA JÁ CADASTRADA (100% Local / Zero Requisições) */}
-          {duplicateMatches.length > 0 && (
+          {!showLookup && duplicateMatches.length > 0 && (
             <div className="bg-amber-500/15 border border-amber-500/50 rounded-2xl p-3.5 space-y-2">
               <div className="flex items-center gap-2 text-amber-300 text-xs sm:text-sm font-extrabold">
                 <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
                 <span>
-                  Atenção: Encontramos {duplicateMatches.length === 1 ? 'esta música' : 'músicas parecidas'} já cadastrada(s) no seu repertório!
+                  Já existe uma versão parecida no repertório.
                 </span>
               </div>
               <div className="space-y-1.5">
@@ -448,7 +277,7 @@ export default function SongFormModal({
             </div>
           )}
 
-          <form id="song-crud-form" onSubmit={handleSubmit} className="space-y-4">
+          <form hidden={showLookup} id="song-crud-form" onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1">
@@ -499,7 +328,7 @@ export default function SongFormModal({
 
               <div className="col-span-1 sm:col-span-2">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1">
-                  Ritmo / Batida (Opcional)
+                  Estilo musical (opcional)
                 </label>
                 <input
                   type="text"
@@ -513,10 +342,6 @@ export default function SongFormModal({
 
             {/* Barra de Colar Manualmente da Área de Transferência */}
             <div className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-zinc-300">
-                <span className="font-bold text-amber-400">Ou cole manualmente:</span>{' '}
-                Copiou o texto de uma cifra? Clique ao lado para colar e formatar:
-              </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -629,13 +454,11 @@ export default function SongFormModal({
                 </div>
               )}
 
-              <div className="mt-2 flex items-start gap-2 text-[11px] text-zinc-400 bg-zinc-950/60 border border-zinc-800/80 rounded-lg p-2.5">
-                <HelpCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                <div>
-                  Você pode pesquisar pelo nome da música lá em cima, colar o link direto do Cifra Club ou colar o texto com acordes: o sistema formata tudo automaticamente!
-                </div>
-              </div>
             </div>
+
+            {saveError && (
+              <p role="alert" className="text-xs text-red-300">{saveError}</p>
+            )}
 
             {/* Actions */}
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-zinc-800">

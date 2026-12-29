@@ -8,8 +8,8 @@ import {
   Trash2,
   Music2,
   Flame,
-  Globe,
 } from 'lucide-react';
+import { matchesSong } from '../utils/songSearch';
 
 export default function SongListView({
   songs,
@@ -24,12 +24,7 @@ export default function SongListView({
   const [guestName, setGuestName] = useState('');
   const [addingSongId, setAddingSongId] = useState(null);
 
-  const filteredSongs = songs.filter(
-    (s) =>
-      s.title.toLowerCase().includes(search.toLowerCase()) ||
-      s.artist.toLowerCase().includes(search.toLowerCase()) ||
-      (s.rhythm && s.rhythm.toLowerCase().includes(search.toLowerCase()))
-  );
+  const filteredSongs = songs.filter((song) => matchesSong(song, search));
 
   const handleConfirmQueue = (songId) => {
     onAddToQueue(songId, guestName.trim() || 'Galera da Roda');
@@ -43,18 +38,18 @@ export default function SongListView({
         <div>
           <h2 className="text-xl font-bold text-white flex items-center gap-2">
             <Music2 className="w-5 h-5 text-amber-500" />
-            Repertório da Resenha
+            Repertório
           </h2>
           <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">
-            {songs.length} músicas cadastradas • Toque agora ou coloque na fila da roda!
+            {songs.length} músicas cadastradas
           </p>
         </div>
 
         <button
-          onClick={onNewSong}
+          onClick={() => onNewSong(search.trim())}
           className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-sm shadow-lg shadow-amber-500/20 transition cursor-pointer shrink-0"
         >
-          <Globe className="w-4 h-4 stroke-[2.2]" /> Buscar / Cadastrar Cifra
+          <Plus className="w-4 h-4 stroke-[2.2]" /> Adicionar música
         </button>
       </div>
 
@@ -65,10 +60,16 @@ export default function SongListView({
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar por música, artista ou ritmo (ex: Legião, Baião, Rock)..."
+          placeholder="Filtrar por música, artista ou estilo"
           className="w-full bg-zinc-900 border border-zinc-800 rounded-2xl pl-12 pr-4 py-3.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-500 transition"
         />
       </div>
+
+      {search.trim() && (
+        <p className="text-xs text-zinc-400" aria-live="polite">
+          {filteredSongs.length} de {songs.length} músicas encontradas
+        </p>
+      )}
 
       {/* Grid de Músicas */}
       {filteredSongs.length === 0 ? (
@@ -77,10 +78,10 @@ export default function SongListView({
             Nenhuma música encontrada no seu repertório para &ldquo;{search}&rdquo;.
           </p>
           <button
-            onClick={onNewSong}
+            onClick={() => onNewSong(search.trim())}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-xs sm:text-sm shadow transition cursor-pointer"
           >
-            <Globe className="w-4 h-4" /> Buscar e Importar da Internet Agora
+            <Plus className="w-4 h-4" /> Procurar no catálogo
           </button>
         </div>
       ) : (
@@ -111,8 +112,8 @@ export default function SongListView({
 
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-white truncate text-base">
-                        {song.title}
+                      <h3 className="font-bold text-white min-w-0 text-base">
+                        <button onClick={() => onSelectSong(song.id)} className="text-left cursor-pointer hover:text-amber-400 break-words">{song.title}</button>
                       </h3>
                       {isPlaying && (
                         <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-zinc-950 rounded-full">
@@ -185,13 +186,13 @@ export default function SongListView({
                     onClick={() => onSelectSong(song.id)}
                     className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-zinc-950 font-semibold text-xs transition cursor-pointer"
                   >
-                    <Play className="w-3.5 h-3.5 fill-current" /> Abrir na Roda Agora
+                    <Play className="w-3.5 h-3.5 fill-current" /> Tocar agora
                   </button>
                   <button
                     onClick={() => setAddingSongId(song.id)}
                     className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium text-xs transition cursor-pointer"
                   >
-                    <ListPlus className="w-3.5 h-3.5" /> + Fila Jukebox
+                    <ListPlus className="w-3.5 h-3.5" /> Adicionar à fila
                   </button>
                 </div>
               )}
